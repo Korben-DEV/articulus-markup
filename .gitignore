@@ -1,0 +1,13 @@
+.env*
+*.pem
+*.key
+*.log
+*.pdf
+*.doc*
+*.zip
+*.htm
+work/
+Auditorium/
+.serena/
+node_modules/
+__pycache__/

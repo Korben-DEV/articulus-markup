@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Articulus Markup — Qwen</title>
+<style>
+body{margin:0;background:#fff;color:#181818;font:16px/1.55 system-ui,sans-serif}
+main{max-width:650px;margin:64px auto;padding:0 20px}
+h1{font-size:32px;line-height:1.15;margin-bottom:12px}
+p{margin:14px 0}section{border-top:1px solid #ddd;margin-top:26px;padding-top:10px}
+a,button{color:#171717}
+button,a.action{font:inherit;display:inline-block;border:1px solid #333;background:#fff;text-decoration:none;
+padding:7px 11px;cursor:pointer;border-radius:4px;margin-right:8px}
+a.action:hover,button:hover{background:#f7f7f7}
+</style>
+</head>
+<body>
+<main>
+<h1>Articulus Markup — Qwen</h1>
+<p>Пакетная разметка журнальных статей на вашем компьютере.</p>
+<section>
+<h2>Локальная модель</h2>
+<p id="health" role="status" aria-live="polite">Проверяю Ollama…</p>
+<button id="refresh" type="button">Проверить снова</button>
+</section>
+<section>
+<h2>Разметка сборника</h2>
+<p>Откройте проект в Articulus и перейдите к источнику. Сверьте число найденных статей и нажмите «Разметить сборник».</p>
+<a id="project" class="action" href="https://markup.elibrary.ru/JournalProjects/My" target="_blank" rel="noopener">Открыть проекты Markup</a>
+<p>Для первого запуска загрузите папку <strong>extension</strong> через «Загрузить распакованное расширение» на странице расширений Chrome или Edge.</p>
+</section>
+</main>
+<script>
+const label=document.getElementById("health");
+async function refresh(){
+ label.textContent="Проверяю Ollama…";
+ try {
+  const model=await (await fetch("/health",{cache:"no-store"})).json();
+  label.textContent=!model.available?"Ожидаю запуска Ollama на 127.0.0.1:11434."
+   :model.models.length?`Ollama ${model.version} работает. Доступно моделей Qwen: ${model.models.length}.`
+   :"Ollama работает. Установленная локальная Qwen не обнаружена.";
+ } catch {label.textContent="Локальное приложение недоступно.";}
+}
+document.getElementById("refresh").addEventListener("click",refresh);
+refresh();
+</script>
+</body>
+</html>

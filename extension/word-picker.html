@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Выбор документов Word</title>
+  <link rel="stylesheet" href="word-picker.css">
+  <script src="word-picker.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Выбор документов Word</h1>
+    <form id="navigation">
+      <button id="up" type="button" disabled>Выше</button>
+      <input id="folder" type="text" aria-label="Путь к папке" spellcheck="false">
+      <button type="submit">Перейти</button>
+    </form>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="listing">
+      <div id="folders" aria-label="Папки"></div>
+      <fieldset id="files">
+        <legend>DOC и DOCX</legend>
+        <div id="documents"></div>
+      </fieldset>
+    </div>
+    <footer>
+      <label id="selectAllLabel"><input id="all" type="checkbox" disabled> Выбрать все</label>
+      <p id="count" aria-live="polite">Выбрано 0</p>
+      <button id="cancel" type="button">Отмена</button>
+      <button id="confirm" type="button" disabled>ОК</button>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "Articulus Markup — Qwen",
+  "version": "0.5.8",
+  "description": "Пакетная разметка выпусков Articulus с локальной Qwen и подтверждением сохранения.",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://articulus.elibrary.ru/*"
+      ],
+      "js": [
+        "observe.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://articulus.elibrary.ru/*"
+      ],
+      "js": [
+        "vendor/pdf-lib.min.js",
+        "source.js",
+        "model.js",
+        "pdf-workflow.js",
+        "audit.js",
+        "word.js",
+        "contents.js",
+        "reviews.js",
+        "autopilot.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtHYo9f/JlmddfRXZxB4Yk9LokUJZRT9p4ys2X0Ta13wyk/c3vaIkqY9JFbVMhA4uOS6S80dAa74Ue0nj2npwhtu+OVYowKSxxv0UlXzyxC7OD+itlLWQm/cDQOuEmE6+Yqx7JZPmss/OcqGaQJsnh+sL6V6e1DZLMWwo+4IX9l0UbcFg7rngHK3BniJWTpk8hoLXCtMNjSvyxRmJ867XIPVQe3xkYqrUwwW7HKjWZATOc8D4nPDNG23Qad9MLZ8Cs21Zbx0u+Z9G+B1BJafJs+dLYhtLrQtGAh1NRBOxw6VhVr6KUiNbFS6CiEsNBCSXYAxYD5ySAzzoPCAWf2FZIwIDAQAB",
+  "host_permissions": [
+    "http://127.0.0.1:17664/*"
+  ],
+  "action": {
+    "default_title": "Articulus Markup — Qwen"
+  }
+}
