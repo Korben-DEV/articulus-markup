@@ -352,7 +352,7 @@
       rubricCode: article.rubricCode, rubricSource: article.rubricSource,
       reviewerIds: reviewers.map(node=>node.id),
       sourceFile: article.file, extraEvidence: article.evidence?.extra,
-      title: first("n005", "n005RUS", "n005RUSDAT") };
+      title: first("n005", "n005RUS", "n005RUSDAT") || first("n005", "n005ENG", "n005ENGDAT") };
   }
 
   function inspectOverlap(result, issuePages) {
@@ -410,12 +410,12 @@
         if (unit.id && unitIds.has(unit.id)) throw new Error("Articulus повторно вернул тот же идентификатор записи.");
         if (unit.id) unitIds.add(unit.id);
         const checked = inspectArticle(article, unit, stage, issue ?? {}, nativePdf.get(article.number), pdfPlan.get(article.number));
-        result.rows.push({ number: article.number, label: article.ru?.title || checked.title || `Статья № ${article.number}`,
+        result.rows.push({ number: article.number, label: article.ru?.title || article.en?.title || checked.title || `Статья № ${article.number}`,
           status: unit.root ? "Проверена" : "Запись отсутствует",
           saved: hasSavedMarkup(unit.root, issue ? article : null, stage), ...checked });
       } catch (error) {
         if (signal.aborted) { result.stopped = true; break; }
-        result.rows.push({ number: article.number, label: article.ru?.title || `Статья № ${article.number}`, status: "Не прочитана", comparisons: 0,
+        result.rows.push({ number: article.number, label: article.ru?.title || article.en?.title || `Статья № ${article.number}`, status: "Не прочитана", comparisons: 0,
           notes: [{ level: "Ошибка чтения", field: "Articulus", message: error.message }] });
         if (result.rows.length === 1 || /HTTP (401|403|429)|Проверьте вход/u.test(error.message)) {
           result.stopped = true;

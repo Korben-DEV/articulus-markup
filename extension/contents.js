@@ -68,15 +68,16 @@ window.MarkupContents = (() => {
     return entries.map(({code,text},i) => {
       const article = articles[i];
       const tokens = words(text);
-      const title = words(article.ru.title);
-      const authors = article.ru.authors;
+      const primaryTitle = article.ru.title || article.en.title;
+      const title = words(primaryTitle);
+      const authors = article.ru.authors.length ? article.ru.authors : article.en.authors;
       const matches = title.filter(token => tokens.includes(token)).length;
       if (!authors.every(a => tokens.join("").includes(words(a.surname).join(""))) ||
           matches < Math.ceil(title.length * 0.8) ||
           (article.rubricCode && article.rubricCode !== code)) {
         throw Error("Статья № " + article.number + ". Проверьте авторов, заглавие и рубрику в содержании.");
       }
-      return {title:article.ru.title,code};
+      return {title:primaryTitle,code};
     });
   }
 
