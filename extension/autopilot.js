@@ -87,6 +87,30 @@
       #review-list p { white-space:pre-wrap; margin:7px 0; }
       #review-list input { width:100%; box-sizing:border-box; padding:6px; margin:4px 0; font:inherit; }
       #review-apply { color:white; background:#252527; }
+      #pages-dialog { width:min(700px,calc(100vw - 40px)); }
+      #pages-dialog .pages-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0 8px; }
+      #pages-dialog .pages-toolbar label { display:inline-flex; align-items:center; gap:6px; font-weight:500; }
+      #pages-dialog #pages-start { width:72px; padding:5px 7px; font:inherit; border:1px solid #d4d4d8; border-radius:6px; }
+      #pages-dialog #pages-note { margin:6px 0 0; font-size:12px; color:#57575e; }
+      #pages-dialog #pages-note.is-warn { color:#9a3412; }
+      #pages-table-wrap { max-height:52vh; overflow:auto; border:1px solid #e4e4e7; border-radius:8px; margin-top:8px; }
+      #pages-table { width:100%; border-collapse:collapse; font-size:12.5px; }
+      #pages-table th,#pages-table td { padding:6px 8px; border-bottom:1px solid #eeeef0; text-align:left; vertical-align:middle; }
+      #pages-table th { position:sticky; top:0; background:#f7f7f8; font-weight:600; z-index:1; }
+      #pages-table tr:last-child td { border-bottom:none; }
+      #pages-table .col-num { white-space:nowrap; width:1%; }
+      #pages-table .col-file { max-width:280px; }
+      #pages-table .file-name { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+      #pages-table .art-hint { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:#6b6b73; }
+      #pages-table .col-count { white-space:nowrap; font-variant-numeric:tabular-nums; text-align:right; }
+      #pages-table .col-range { white-space:nowrap; font-variant-numeric:tabular-nums; }
+      #pages-table .range-val { display:inline-block; min-width:52px; font-weight:650; font-family:ui-monospace,Consolas,monospace; user-select:all; }
+      #pages-table .col-saved { white-space:nowrap; font-variant-numeric:tabular-nums; color:#57575e; }
+      #pages-table .mini-btn { padding:2px 6px; font-size:11.5px; border-radius:6px; min-height:24px; }
+      #pages-table .err-text { color:#a52222; font-size:11.5px; }
+      #pages-apply { color:#fff; background:#252527; border-color:#252527; }
+      #pages-apply:hover:not(:disabled) { background:#404043; }
+      #pages-apply:disabled { color:#74747b; background:#f5f5f5; border-color:#e4e4e7; }
       #remove-project { box-sizing:border-box; width:100%; margin-top:4px; padding:7px; font:inherit; }
       .dialog-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:6px; margin-top:12px; }
       #stop { min-height:34px; }
@@ -112,6 +136,8 @@
           <input id="review-folder" type="file" webkitdirectory multiple hidden>
           <button id="audit" type="button" disabled>Проверка сборника</button>
           <div id="pdf-actions" role="group" aria-label="PDF и страницы">
+            <button id="count-pages" type="button" disabled>Подсчитать страницы по PDF</button>
+            <input id="count-pages-folder" type="file" webkitdirectory multiple hidden>
             <button id="word" type="button" disabled>Конвертация DOCX/DOC в PDF</button>
             <button id="pages" type="button" disabled>Разметить страницы</button>
             <button id="upload-pdf" type="button" disabled>Загрузить PDF и разметить страницы</button>
@@ -140,6 +166,36 @@
         <div class="dialog-actions">
           <button type="button" id="review-cancel" autofocus>Отмена</button>
           <button value="apply" id="review-apply">Записать в Articulus</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="pages-dialog" aria-labelledby="pages-dialog-title">
+      <form method="dialog">
+        <h2 id="pages-dialog-title">Подсчёт страниц по PDF</h2>
+        <div class="pages-toolbar">
+          <label for="pages-start">Начальная стр.:<input id="pages-start" type="number" min="1" step="1" value="1"></label>
+          <button type="button" id="pages-copy-ranges">Копировать диапазоны</button>
+          <button type="button" id="pages-copy-table">Копировать таблицу</button>
+        </div>
+        <p id="pages-note"></p>
+        <div id="pages-table-wrap">
+          <table id="pages-table">
+            <thead>
+              <tr>
+                <th class="col-num">№</th>
+                <th>Файл PDF / статья</th>
+                <th class="col-count">Стр.</th>
+                <th class="col-range">Диапазон</th>
+                <th class="col-saved">В Articulus</th>
+              </tr>
+            </thead>
+            <tbody id="pages-tbody"></tbody>
+          </table>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" id="pages-pick-other">Другая папка</button>
+          <button type="button" id="pages-cancel" autofocus>Закрыть</button>
+          <button type="button" id="pages-apply" disabled>Записать в Articulus</button>
         </div>
       </form>
     </dialog>
@@ -172,6 +228,20 @@
   const audit = panel.getElementById("audit");
   const uploadPdf = panel.getElementById("upload-pdf");
   const pages = panel.getElementById("pages");
+  const countPages = panel.getElementById("count-pages");
+  const countPagesFolder = panel.getElementById("count-pages-folder");
+  const pagesDialog = panel.getElementById("pages-dialog");
+  const pagesDialogTitle = panel.getElementById("pages-dialog-title");
+  const pagesStartInput = panel.getElementById("pages-start");
+  const pagesCopyRanges = panel.getElementById("pages-copy-ranges");
+  const pagesCopyTable = panel.getElementById("pages-copy-table");
+  const pagesNote = panel.getElementById("pages-note");
+  const pagesTbody = panel.getElementById("pages-tbody");
+  const pagesPickOther = panel.getElementById("pages-pick-other");
+  const pagesCancel = panel.getElementById("pages-cancel");
+  const pagesApply = panel.getElementById("pages-apply");
+  let pageCountAbort = null;
+  let pagePlanState = null;
   const word = panel.getElementById("word");
   const discard = panel.getElementById("discard");
   const counts = panel.getElementById("counts");
@@ -266,6 +336,7 @@
       : !target ? "Откройте источник или выберите HTM сборника."
       : differentCount ? "В Articulus больше статей, чем в подготовленном пакете." : "";
     audit.disabled = readingContents || !initialized;
+    countPages.disabled = readingContents || !initialized;
     word.disabled = !initialized;
     pages.disabled = uploadPdf.disabled = !initialized || locked || noArticles;
     removeAll.disabled = !initialized || locked || noArticles;
@@ -1449,6 +1520,255 @@
   pages.addEventListener("click", () => startPdf(false));
   uploadPdf.addEventListener("click", () => startPdf(true));
   audit.addEventListener("click", () => run({ checkOnly: true }));
+
+  async function copyToClipboard(text, button, doneLabel = "Скопировано") {
+    const prev = button.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.cssText = "position:fixed;opacity:0";
+      document.body.append(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    }
+    button.textContent = doneLabel;
+    setTimeout(() => { if (button.textContent === doneLabel) button.textContent = prev; }, 1200);
+  }
+
+  function renderPagePlan() {
+    if (!pagePlanState) return;
+    const calc = window.MarkupPdf.computeRanges(pagePlanState.items, pagePlanState.startPage);
+    pagePlanState.calculated = calc;
+    const totalFiles = calc.rows.length;
+    const unreadable = calc.rows.filter(r => r.error).length;
+    const rangeSummary = calc.totalPages ? ` · ${calc.startPage}–${calc.endPage} (${calc.totalPages} стр.)` : "";
+    pagesDialogTitle.textContent = `Подсчёт страниц по PDF · ${totalFiles} файл(ов)${rangeSummary}`;
+    const serverRows = pagePlanState.serverRows;
+    const targetIssue = matchingIssue();
+    const writableCount = Math.min(calc.rows.length, serverRows.length);
+    const notes = [];
+    let warn = false;
+    if (unreadable) {
+      notes.push(`Не прочитано PDF: ${unreadable}.`);
+      warn = true;
+    }
+    if (pagePlanState.captionTo && calc.totalPages && calc.endPage !== pagePlanState.captionTo) {
+      notes.push(`В карточке выпуска указано до стр. ${pagePlanState.captionTo}, по PDF получается ${calc.endPage}.`);
+      warn = true;
+    }
+    if (pagePlanState.readOnly) {
+      notes.push("Выпуск открыт только для чтения — доступно копирование вручную.");
+    } else if (!serverRows.length) {
+      notes.push("В Articulus пока нет созданных статей — скопируйте диапазоны вручную или сначала разметьте сборник.");
+    } else if (serverRows.length !== calc.rows.length) {
+      notes.push(`В Articulus статей: ${serverRows.length}, файлов PDF: ${calc.rows.length}. При подтверждении обновятся статьи 1–${writableCount}.`);
+      warn = true;
+    } else {
+      notes.push(pagePlanState.matchedByArticulus
+        ? "Файлы сопоставлены со статьями выпуска. Проверьте диапазоны и нажмите «Записать в Articulus» или скопируйте вручную."
+        : "Файлы отсортированы по имени. При необходимости измените порядок стрелками ↑/↓ перед записью.");
+    }
+    pagesNote.textContent = notes.join(" ");
+    pagesNote.classList.toggle("is-warn", warn);
+
+    pagesTbody.textContent = "";
+    calc.rows.forEach((row, index) => {
+      const tr = document.createElement("tr");
+      const numTd = document.createElement("td");
+      numTd.className = "col-num";
+      const up = document.createElement("button");
+      up.type = "button";
+      up.className = "mini-btn";
+      up.textContent = "↑";
+      up.title = "Переместить выше";
+      up.disabled = index === 0;
+      up.addEventListener("click", () => {
+        const items = pagePlanState.items;
+        [items[index - 1], items[index]] = [items[index], items[index - 1]];
+        renderPagePlan();
+      });
+      const down = document.createElement("button");
+      down.type = "button";
+      down.className = "mini-btn";
+      down.textContent = "↓";
+      down.title = "Переместить ниже";
+      down.disabled = index === calc.rows.length - 1;
+      down.addEventListener("click", () => {
+        const items = pagePlanState.items;
+        [items[index], items[index + 1]] = [items[index + 1], items[index]];
+        renderPagePlan();
+      });
+      numTd.append(document.createTextNode(`${row.order} `), up, document.createTextNode(" "), down);
+
+      const fileTd = document.createElement("td");
+      fileTd.className = "col-file";
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "file-name";
+      nameSpan.textContent = row.name;
+      nameSpan.title = row.name;
+      fileTd.append(nameSpan);
+      const serverRow = serverRows[index];
+      const art = targetIssue?.articles[index];
+      const hintText = art ? articleTitle(art) : (serverRow?.aliases?.[0] || "");
+      if (hintText) {
+        const hint = document.createElement("span");
+        hint.className = "art-hint";
+        hint.textContent = hintText;
+        hint.title = hintText;
+        fileTd.append(hint);
+      }
+
+      const countTd = document.createElement("td");
+      countTd.className = "col-count";
+      countTd.textContent = row.error ? "—" : String(row.count);
+
+      const rangeTd = document.createElement("td");
+      rangeTd.className = "col-range";
+      if (row.error) {
+        const err = document.createElement("span");
+        err.className = "err-text";
+        err.textContent = row.error;
+        rangeTd.append(err);
+      } else {
+        const val = document.createElement("span");
+        val.className = "range-val";
+        val.textContent = row.range;
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "mini-btn";
+        copyBtn.textContent = "Коп.";
+        copyBtn.title = `Скопировать ${row.range}`;
+        copyBtn.addEventListener("click", () => void copyToClipboard(row.range, copyBtn, "✓"));
+        rangeTd.append(val, document.createTextNode(" "), copyBtn);
+      }
+
+      const savedTd = document.createElement("td");
+      savedTd.className = "col-saved";
+      savedTd.textContent = serverRow ? (serverRow.pages || "—") : "нет статьи";
+
+      tr.append(numTd, fileTd, countTd, rangeTd, savedTd);
+      pagesTbody.append(tr);
+    });
+
+    const targetRows = calc.rows.slice(0, writableCount);
+    const hasUnreadableTarget = targetRows.some(r => !r.count || !r.range);
+    const canWrite = !pagePlanState.readOnly && writableCount > 0 && !hasUnreadableTarget && Boolean(pagePlanState.endpoint);
+    pagesApply.disabled = !canWrite;
+    pagesApply.textContent = writableCount > 0 && writableCount < calc.rows.length
+      ? `Записать в Articulus (1–${writableCount})`
+      : writableCount > 0 ? `Записать в Articulus (${writableCount})` : "Записать в Articulus";
+  }
+
+  pagesStartInput.addEventListener("input", () => {
+    if (!pagePlanState) return;
+    const value = Number(pagesStartInput.value);
+    if (Number.isSafeInteger(value) && value >= 1) {
+      pagePlanState.startPage = value;
+      renderPagePlan();
+    }
+  });
+  pagesCopyRanges.addEventListener("click", () => {
+    const rows = pagePlanState?.calculated?.rows || [];
+    const text = rows.map(r => r.range || "—").join("\n");
+    if (text) void copyToClipboard(text, pagesCopyRanges);
+  });
+  pagesCopyTable.addEventListener("click", () => {
+    const rows = pagePlanState?.calculated?.rows || [];
+    const text = rows.map(r => `${r.order}\t${r.name}\t${r.count || 0}\t${r.range || "—"}`).join("\n");
+    if (text) void copyToClipboard(text, pagesCopyTable);
+  });
+  pagesCancel.addEventListener("click", () => pagesDialog.close("cancel"));
+  pagesPickOther.addEventListener("click", () => {
+    pagesDialog.close("pick");
+    countPagesFolder.value = "";
+    countPagesFolder.click();
+  });
+  pagesApply.addEventListener("click", async () => {
+    if (!pagePlanState || running || pagesApply.disabled) return;
+    const state = pagePlanState;
+    const calc = state.calculated;
+    const writableCount = Math.min(calc.rows.length, state.serverRows.length);
+    const rowsToSave = calc.rows.slice(0, writableCount).map((row, idx) => ({
+      ...row,
+      unitId: state.serverRows[idx].unitId,
+    }));
+    pagesDialog.close("apply");
+    cancelCounters();
+    pageCountAbort = new AbortController();
+    running = true;
+    stop = false;
+    updateButtons();
+    progress.hidden = true;
+    try {
+      if (!navigator.locks) throw new Error("Браузер не предоставляет блокировку параллельных операций.");
+      await navigator.locks.request(`journal-autopilot:${projectId}`, { ifAvailable: true }, async lock => {
+        if (!lock) throw new Error("Выпуск уже обрабатывается в другой вкладке.");
+        const report = await window.MarkupPdf.applyPagePlan({
+          projectId,
+          endpoint: state.endpoint,
+          rows: rowsToSave,
+          startPage: calc.startPage,
+          captionTo: state.captionTo,
+          signal: pageCountAbort.signal,
+          progress: show,
+        });
+        showLog(window.MarkupPdf.exportReport(report));
+        const stopped = report.messages.find(message => message.startsWith("Остановка:"));
+        const result = `Страницы подтверждены в Articulus для ${report.verified} из ${report.rows.length} статей.`;
+        show([stopped || result, report.warning].filter(Boolean).join(" "));
+        if (!stopped && report.rows.length && report.verified === report.rows.length) {
+          pagesView.href = `/Serial/Pages/${projectId}`;
+          pagesView.hidden = false;
+          const tableIsCurrent = /^\/Serial\/Pages\//iu.test(location.pathname) &&
+            document.querySelectorAll(".pgs[id]").length >= report.rows.length && report.rows.every(row =>
+              window.MarkupPdf.sameRange(document.getElementById(`pg_${row.unitId}`)?.textContent, row.actual));
+          if (!tableIsCurrent) void chrome.runtime.sendMessage({ type: "journal-autopilot/open-pages" }).catch(() => {});
+        }
+      });
+    } catch (error) {
+      show(error.message);
+    } finally {
+      pageCountAbort = null;
+      running = false;
+      updateButtons();
+      void refreshCounters();
+    }
+  });
+
+  countPages.addEventListener("click", () => {
+    if (running || readingContents) return;
+    countPagesFolder.value = "";
+    countPagesFolder.click();
+  });
+  countPagesFolder.addEventListener("change", async () => {
+    const files = [...countPagesFolder.files];
+    countPagesFolder.value = "";
+    if (!files.length || running) return;
+    pageCountAbort = new AbortController();
+    running = true;
+    stop = false;
+    updateButtons();
+    progress.hidden = true;
+    try {
+      const state = await window.MarkupPdf.countFolder({
+        projectId, files, issue: matchingIssue(), signal: pageCountAbort.signal, progress: show,
+      });
+      pagePlanState = state;
+      pagesStartInput.value = String(state.startPage);
+      renderPagePlan();
+      show("");
+      pagesDialog.showModal();
+    } catch (error) {
+      show(error.message);
+    } finally {
+      pageCountAbort = null;
+      running = false;
+      updateButtons();
+    }
+  });
   const pdfJob = window.MarkupPdf.bind({
     anchor: pages, projectId, getIssue: matchingIssue,
     progress: show, onLog: showLog,
@@ -1515,6 +1835,12 @@
     }
     if (wordAbort) {
       wordAbort.abort();
+      return;
+    }
+    if (pageCountAbort) {
+      pageCountAbort.abort();
+      cancel.disabled = true;
+      show("Останавливаю подсчёт страниц…");
       return;
     }
     if (pdfJob.abort()) {
