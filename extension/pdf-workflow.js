@@ -159,10 +159,158 @@
   }
 
   async function pageCount(bytes) {
-    const doc = await window.PDFLib.PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true });
+    let doc;
+    try {
+      doc = await window.PDFLib.PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true });
+    } catch {
+      doc = await window.PDFLib.PDFDocument.load(bytes, { updateMetadata: false, ignoreEncryption: true });
+    }
     const pages = doc.getPageCount();
     if (!Number.isSafeInteger(pages) || pages < 1) throw new Error("В PDF не найдено страниц.");
     return pages;
+  }
+
+  function computeRanges(items, startPage = 1) {
+    const start = Number.isSafeInteger(Number(startPage)) && Number(startPage) >= 1 ? Number(startPage) : 1;
+    let next = start;
+    const rows = items.map((item, index) => {
+      const order = index + 1;
+      if (!Number.isSafeInteger(item.count) || item.count < 1) {
+        return { ...item, order, range: "" };
+      }
+      const end = next + item.count - 1;
+      const range = next === end ? String(next) : `${next}-${end}`;
+      next = end + 1;
+      return { ...item, order, range };
+    });
+    const valid = rows.filter(row => row.count > 0);
+    return {
+      startPage: start,
+      endPage: valid.length ? next - 1 : start - 1,
+      totalPages: valid.length ? next - start : 0,
+      rows,
+    };
+  }
+
+  function sortPdfFiles(files, serverRows, issue) {
+    const pdfs = files.filter(file => /\.pdf$/iu.test(file.name) && !file.name.startsWith("~$"));
+    if (!pdfs.length) throw new Error("В выбранной папке нет файлов PDF.");
+    if (serverRows.length === pdfs.length && serverRows.length > 0) {
+      try {
+        const matched = matching(pdfs, serverRows, issue);
+        return { ordered: matched.map(item => item.file), matchedByArticulus: true };
+      } catch {}
+    }
+    const prefixed = pdfs.map(file => {
+      const m = prefix(file.name);
+      return { file, num: m ? Number(m[1]) : null };
+    });
+    const allPrefixed = prefixed.every(item => Number.isSafeInteger(item.num) && item.num >= 1) &&
+      new Set(prefixed.map(item => item.num)).size === prefixed.length;
+    if (allPrefixed) {
+      prefixed.sort((a, b) => a.num - b.num);
+      return { ordered: prefixed.map(item => item.file), matchedByArticulus: false };
+    }
+    const collator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
+    return { ordered: [...pdfs].sort((a, b) => collator.compare(a.name, b.name)), matchedByArticulus: false };
+  }
+
+  async function countFolder({ projectId, files, issue, signal, progress }) {
+    progress("Читаю данные выпуска…");
+    let serverRows = [];
+    let endpoint = null;
+    let readOnly = false;
+    let caption = document.getElementById("caption")?.textContent || "";
+    try {
+      const pageDoc = await getView("Pages", projectId, signal);
+      caption = pageDoc.getElementById("caption")?.textContent || caption;
+      readOnly = /только\s+(?:для\s+)?чтени[ея]/iu.test(pageDoc.getElementById("projectNumber")?.textContent || "");
+      serverRows = readPages(pageDoc, true);
+      if (!readOnly && serverRows.length) {
+        try { endpoint = readSavePagesUrl(pageDoc); } catch {}
+      }
+    } catch (error) {
+      if (signal?.aborted) throw new Error(stopError);
+    }
+    const { ordered, matchedByArticulus } = sortPdfFiles(files, serverRows, issue);
+    const items = [];
+    for (const [index, file] of ordered.entries()) {
+      if (signal?.aborted) throw new Error(stopError);
+      progress(`Считаю страницы PDF ${index + 1} из ${ordered.length}…`);
+      try {
+        const count = await pageCount(await (await pdfFile(file, signal)).arrayBuffer());
+        items.push({ file, name: file.name, count, error: "" });
+      } catch (error) {
+        items.push({ file, name: file.name, count: 0, error: error.message || "Не удалось прочитать PDF." });
+      }
+    }
+    const current = nativePage(caption);
+    return {
+      projectId,
+      startPage: current.from,
+      captionTo: current.to,
+      readOnly,
+      endpoint,
+      serverRows,
+      items,
+      matchedByArticulus,
+    };
+  }
+
+  async function applyPagePlan({ projectId, endpoint, rows, startPage, captionTo, signal, progress }) {
+    const report = { projectId, attach: false, rows: [], messages: [], verified: 0 };
+    try {
+      if (!rows.length) throw new Error("Нет статей для записи страниц.");
+      progress("Проверяю список статей в Articulus…");
+      const pageDoc = await getView("Pages", projectId, signal);
+      if (/только\s+(?:для\s+)?чтени[ея]/iu.test(pageDoc.getElementById("projectNumber")?.textContent || "")) {
+        throw new Error("Выпуск открыт только для чтения.");
+      }
+      const saveUrl = endpoint || readSavePagesUrl(pageDoc);
+      const refreshed = readPages(pageDoc, true);
+      if (refreshed.length < rows.length) {
+        throw new Error("Количество статей в Articulus уменьшилось. Страницы не записаны.");
+      }
+      for (const row of rows) {
+        const target = refreshed[row.order - 1];
+        if (!target || target.unitId !== row.unitId) {
+          throw new Error("Состав статей изменился после подсчёта. Страницы не записаны.");
+        }
+        report.rows.push({
+          ...row,
+          original: target.pages,
+          serverName: row.name,
+        });
+      }
+      const totalPages = report.rows.reduce((sum, r) => sum + r.count, 0);
+      const endPage = startPage + totalPages - 1;
+      report.messages.push(`PDF: ${report.rows.length}. Нумерация: ${startPage}–${endPage}. Всего физических страниц: ${totalPages}.`);
+      if (captionTo && report.rows.length === refreshed.length && captionTo !== endPage) {
+        report.warning = `В карточке выпуска последняя страница ${captionTo}, по PDF получается ${endPage}.`;
+        report.messages.push(report.warning);
+      }
+      if (signal?.aborted) throw new Error(stopError);
+      progress("Сохраняю диапазоны страниц…");
+      await savePages(saveUrl, projectId, report.rows);
+      if (report.rows.length === refreshed.length) savePlan(projectId, report.rows, false);
+    } catch (error) {
+      report.messages.push(`Остановка: ${error.message}`);
+    }
+    if (report.rows.length) {
+      progress("Сверяю сохранённые диапазоны…");
+      try {
+        const remotePages = readPages(await getView("Pages", projectId), true);
+        for (const row of report.rows) {
+          const savedPage = remotePages.find(item => item.unitId === row.unitId);
+          row.actual = savedPage?.pages || "";
+          if (sameRange(row.actual, row.range)) report.verified++;
+        }
+      } catch (error) {
+        report.messages.push(`Повторное чтение: ${error.message}`);
+      }
+    }
+    report.messages.push(`Подтверждены диапазоны страниц: ${report.verified} из ${report.rows.length}.`);
+    return report;
   }
 
   async function nativeJson(url, body, timeout) {
@@ -583,5 +731,8 @@
     try { sessionStorage.removeItem(planKey(projectId)); } catch {}
   }
 
-  window.MarkupPdf = Object.freeze({ bind, getPlan, readSaved, countSaved, fileKey, readRemovalPlan, removeArticles });
+  window.MarkupPdf = Object.freeze({
+    bind, getPlan, readSaved, countSaved, fileKey, readRemovalPlan, removeArticles,
+    countFolder, computeRanges, applyPagePlan, exportReport, sameRange,
+  });
 })();
