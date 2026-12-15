@@ -621,11 +621,16 @@
   }
 
   const workplace = id => /^n004\d{3}(?:RUS|ENG)A03DAT$/u.test(id);
+  const articleTitle = article => article.ru.title || article.en.title;
+  const primaryTitleSpec = article => article.ru.title
+    ? { path: ["n005", "n005RUS", "n005RUSDAT"], text: article.ru.title }
+    : { path: ["n005", "n005ENG", "n005ENGDAT"], text: article.en.title };
 
   function articlePresent(list, article, includeRubric = false, allowBlankWorkplaces = false) {
-    const titles = existing(list, ["n005", "n005RUS", "n005RUSDAT"]);
+    const primary = primaryTitleSpec(article);
+    const titles = existing(list, primary.path);
     if (!titles.length) return false;
-    if (titles.length !== 1 || key(titles[0]) !== key(article.ru.title)) {
+    if (titles.length !== 1 || key(titles[0]) !== key(primary.text)) {
       throw new Error(`Статья № ${article.number} уже содержит другое заглавие.`);
     }
     const excluded = includeRubric ? ["n002", "n003"] : ["n002", "n003", "n017"];
@@ -828,9 +833,10 @@
       if (stop) break;
       ready();
       const list = rootList();
-      const titles = existing(list, ["n005", "n005RUS", "n005RUSDAT"]);
+      const primary = primaryTitleSpec(article);
+      const titles = existing(list, primary.path);
       if (!unitId() || number() !== article.number || titles.length !== 1 ||
-          key(titles[0]) !== key(article.ru.title)) continue;
+          key(titles[0]) !== key(primary.text)) continue;
       if (!existing(list, ["n017", "n017DAT"]).some(Boolean)) {
         const copy = list.cloneNode(true);
         appendField(copy, field, true);
@@ -1094,7 +1100,7 @@
     const rows = [`Журнал разметки Articulus. Проект № ${projectId}`, message, ...recoveries,
       "Ниже приведены значения, отправку которых подтвердил Articulus. Для сверки сохранённых данных запустите проверку сборника."];
     for (const [order, article] of written) {
-      rows.push("", `${order}. ${article.ru.title}`, `  Исходный документ: ${article.file}`);
+      rows.push("", `${order}. ${articleTitle(article)}`, `  Исходный документ: ${article.file}`);
       for (const field of stage(article)) {
         if (article.rubricsOnly && field.path[0].id !== "n017") continue;
         rows.push(`  ${field.path.map(part => part.name).filter(Boolean).join(" / ")}: ${JSON.stringify(field.value)}`);
@@ -1185,8 +1191,9 @@
   const sameRefs = (a,b) => a.length===b.length && a.every((r,i)=>
     clean(r).replace(/[‐‑‒–—−]/gu,"-")===clean(b[i]).replace(/[‐‑‒–—−]/gu,"-"));
   function verifyRefSource(list,article) {
-    const titles=existing(list,["n005","n005RUS","n005RUSDAT"]);
-    if (titles.length!==1 || key(titles[0])!==key(article.ru.title)) throw Error("Не совпало заглавие № "+article.number);
+    const primary=primaryTitleSpec(article);
+    const titles=existing(list,primary.path);
+    if (titles.length!==1 || key(titles[0])!==key(primary.text)) throw Error("Не совпало заглавие № "+article.number);
     const refs=referenceList(list);
     if (sameRefs(refs,article.references)) return false;
     if (!sameRefs(refs,article.originalReferences)) throw Error("Список № "+article.number+" менялся вручную. Нужна сверка.");
@@ -1525,7 +1532,7 @@
 
   function applyContents(entries) {
     if (!Array.isArray(entries) || entries.length !== issue.articles.length) return false;
-    if (!issue.articles.every((a,i) => entries[i]?.title === a.ru.title &&
+    if (!issue.articles.every((a,i) => entries[i]?.title === articleTitle(a) &&
         /^\d\d\.\d\d\.\d\d$/u.test(entries[i].code) && !a.rubricConflict &&
         (!a.rubricCode || a.rubricCode === entries[i].code))) return false;
     issue.articles.forEach((a,i) => {
@@ -1577,14 +1584,14 @@
       if (!root?.textContent.trim()) throw Error("Ожидаю источник Articulus. Можно выбрать HTM вручную.");
       const parsed = window.MarkupSource.parse(root, projectId, caption, file);
       if (file && previous && (previous.articles.length !== parsed.articles.length ||
-          previous.articles.some((a,i)=>key(a.ru.title)!==key(parsed.articles[i].ru.title))))
+          previous.articles.some((a,i)=>key(articleTitle(a))!==key(articleTitle(parsed.articles[i])))))
         throw Error("Состав или порядок статей HTM отличается от открытого источника.");
       issue = parsed;
       try { applyContents(JSON.parse(localStorage.getItem(contentsKey) || sessionStorage.getItem(contentsKey))); } catch {}
       progress.max = issue.articles.length;
       rubricLoad = loadRubrics();
-      const first = issue.articles[0].ru.authors[0].surname;
-      const last = issue.articles.at(-1).ru.authors[0].surname;
+      const first = (issue.articles[0].ru.authors[0] || issue.articles[0].en.authors[0])?.surname || "";
+      const last = (issue.articles.at(-1).ru.authors[0] || issue.articles.at(-1).en.authors[0])?.surname || "";
       const codes = issue.articles.filter(a => a.rubricCode).length;
       show(`Статей в источнике: ${progress.max}. ${first} — ${last}. Кодов рубрик: ${codes}/${progress.max}.` +
         (codes < progress.max ? " Выберите исходный HTM с кодами или содержание DOCX для рубрик." : ""));

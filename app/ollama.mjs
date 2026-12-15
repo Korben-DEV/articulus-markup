@@ -64,7 +64,7 @@ export function formatEvidence(evidence) {
     return rows.map((line, i) => `${i + 1}. ${line.replace(/[\r\n]+/g, " ")}`).join("\n");
   });
   const text = `RU\n${groups[0]}\n\nEN\n${groups[1]}\n\nEXTRA\n${groups[2]}`;
-  if (!groups[0] || text.length > 12000) throw new Error("Фрагмент статьи пуст или слишком велик для разметки.");
+  if ((!groups[0] && !groups[1]) || text.length > 12000) throw new Error("Фрагмент статьи пуст или слишком велик для разметки.");
   return text;
 }
 
