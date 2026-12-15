@@ -214,7 +214,10 @@ window.MarkupSource = (() => {
       const englishTitle = /^ключевые/iu.test(rows[start]) && /^[A-Z]/u.test(next) &&
         !/[а-яё]/iu.test(next) && (copyright.test(following) || names(following).length ||
           (!/[,;]/u.test(next) && next.includes(" ") && !/[,;]$/u.test(text)));
-      if (englishTitle || (text && /[.!?]$/u.test(text))) break;
+      const russianTitle = /^key/iu.test(rows[start]) && /^[А-ЯЁ«“"]/u.test(next) &&
+        !/[a-z]/iu.test(next) && (copyright.test(following) || names(following).length ||
+          (!/[,;]/u.test(next) && next.includes(" ") && !/[,;]$/u.test(text)));
+      if (englishTitle || russianTitle || (text && /[.!?]$/u.test(text))) break;
       const continued = /[,;]$/u.test(text) || /^[,;]/u.test(next);
       const list = /^\p{Ll}/u.test(next) && !/[.!?]\s+\p{Lu}/u.test(next) &&
         (/[,;]/u.test(next) || section.test(following) || udc.test(following) || /^[A-Z][A-Z ]+/u.test(following));
@@ -319,34 +322,53 @@ window.MarkupSource = (() => {
     return groups;
   }
 
+  const authorInfoHeading = /^(?:сведения об авторах|об авторах|информация об авторах|about the authors|information about the authors)[:.]?$/iu;
+  const udcKind = row => {
+    if (!udc.test(row)) return "";
+    return /^UDC/iu.test(row) ? "en" : "ru";
+  };
+  const isAuxiliaryRow = row => !/[\p{L}\d]/u.test(row) || rubric.test(row) ||
+    Object.values(identifiers).some(pattern => pattern.test(row)) || copyright.test(row);
+
   function parseArticle(rows, number, file) {
-    // Keep the body and references in original order. Only move the EN header in memory.
+    // Keep the body and references in original order. Only move the parallel tail header in memory.
     const parallelCode = rows.find(row=>/^UDC/iu.test(row) && udc.test(row))?.match(udc)?.[1];
     const refsAt = rows.findIndex(row=>bibliography.test(row));
-    const enKey = rows.findIndex(row=>keyword.test(row) && /^key/iu.test(row));
-    if (refsAt>0 && enKey>refsAt) {
-      let tail = rows.findLastIndex((row,i)=>i<enKey && /^UDC/iu.test(row) && udc.test(row));
+    const tailKey = refsAt>0 ? rows.findIndex((row,i)=>i>refsAt && keyword.test(row)) : -1;
+    if (refsAt>0 && tailKey>refsAt) {
+      const tailIsEn = /^key/iu.test(rows[tailKey]);
+      const tailUdc = tailIsEn ? /^UDC/iu : /^УДК/iu;
+      let tail = rows.findLastIndex((row,i)=>i<tailKey && tailUdc.test(row) && udc.test(row));
       if (tail<=refsAt) {
-        // With no UDC require a distinct capitalized title immediately before the author.
-        const titleLine = text => /^[A-Z(«“"]/u.test(text) && /[A-Z]{3}/u.test(text) &&
-          !/[@а-яё]/u.test(text) && (text.match(/[a-z]/gu)?.length || 0) <= 2;
+        // With no UDC/УДК require a distinct capitalized title immediately before the author.
+        const titleLine = tailIsEn
+          ? text => /^[A-Z(«“"]/u.test(text) && /[A-Z]{3}/u.test(text) &&
+              !/[@а-яё]/u.test(text) && (text.match(/[a-z]/gu)?.length || 0) <= 2
+          : text => /^[А-ЯЁ(«“"]/u.test(text) && /[А-ЯЁ]{3}/u.test(text) &&
+              !/[@a-z]/u.test(text) && (text.match(/[а-яё]/gu)?.length || 0) <= 2;
         const candidates = [];
-        for (let i=refsAt+2;i<enKey;i++) {
+        for (let i=refsAt+2;i<tailKey;i++) {
           if (!names(rows[i]).length) continue;
           let at=i;
           if (/^\(.+\)$/u.test(rows[at-1])) at--;
           while (at>refsAt+1 && titleLine(rows[at-1])) at--;
           if (at<i && titleLine(rows[at])) candidates.push(at);
         }
-        if (candidates.length!==1) throw Error("После библиографии найдены Keywords, но начало английского заголовка неоднозначно");
+        if (candidates.length!==1) throw Error("После библиографии найдены ключевые слова, но начало параллельного заголовка неоднозначно");
         tail = candidates[0];
       }
-      const russian = rows.findIndex(row=>keyword.test(row));
-      if (russian < 0 || russian >= refsAt) throw Error("Нет русских ключевых слов");
-      const start = keywordBlock(rows,russian,refsAt).end;
-      const end = keywordBlock(rows,enKey,rows.length).end;
-      const translated = rows.findIndex((row,i)=>i>refsAt && i<tail && /^References\s*[:.]?$/iu.test(row));
-      rows = [...rows.slice(0,start),...rows.slice(tail,end),...rows.slice(start,translated>0?translated:tail),...rows.slice(end)];
+      const firstKey = rows.findIndex(row=>keyword.test(row));
+      if (firstKey < 0 || firstKey >= refsAt) throw Error("Нет ключевых слов перед основным текстом");
+      const start = keywordBlock(rows,firstKey,refsAt).end;
+      const end = keywordBlock(rows,tailKey,rows.length).end;
+      const translatedBefore = rows.findIndex((row,i)=>i>refsAt && i<tail && bibliography.test(row));
+      const afterEnd = rows.slice(end);
+      const trailingBib = afterEnd.findIndex(row=>bibliography.test(row));
+      const trailingRest = trailingBib>=0 && afterEnd.slice(0,trailingBib).every(isAuxiliaryRow)
+        ? afterEnd.slice(trailingBib+1).filter(row=>
+            identifiers.received.test(row) || identifiers.accepted.test(row) || funding.test(row))
+        : afterEnd;
+      rows = [...rows.slice(0,start),...rows.slice(tail,end),...rows.slice(start,translatedBefore>0?translatedBefore:tail),...trailingRest];
     }
     const code = rows.slice(0,3).find(row => rubric.test(row))?.match(rubric);
     const classification = rows.find(row => udc.test(row))?.match(udc);
@@ -379,39 +401,110 @@ window.MarkupSource = (() => {
       const info = front.slice(firstAuthor).filter(row=>!names(row).length);
       return [...block.slice(0,firstAuthor),...people,...info,...block.slice(front.length)];
     }
-    if (!/^ключевые/iu.test(rows[keys[0]]) || (keys.length === 2 && !/^key/iu.test(rows[keys[1]]))) {
+    const keyLang = row => /^ключевые/iu.test(row) ? "ru" : /^key/iu.test(row) ? "en" : "";
+    const langs = keys.map(i => keyLang(rows[i]));
+    if (langs.some(l => !l) || (langs.length === 2 && langs[0] === langs[1])) {
       throw Error("не удалось разделить русский и английский блоки");
     }
-    const rus = keywordBlock(rows,keys[0],keys[1] ?? rows.length);
-    const eng = keys.length === 2 ? keywordBlock(rows,keys[1],rows.length) : null;
-    const ruLines = header(0,keys[0]);
-    const ru = language(ruLines,rus.text);
-    const enLines = eng ? header(rus.end,keys[1]) : [];
-    const en = eng ? language(enLines,eng.text) : {authors:[],keywords:[],title:"",abstract:""};
-    if (enLines.length) {
+    const firstBlock = keywordBlock(rows,keys[0],keys[1] ?? rows.length);
+    const secondBlock = keys.length === 2 ? keywordBlock(rows,keys[1],rows.length) : null;
+    const blocksByLang = {};
+    const firstLines = header(0,keys[0]);
+    blocksByLang[langs[0]] = {
+      data: language(firstLines,firstBlock.text),
+      evidence: [...firstLines,...rows.slice(keys[0],firstBlock.end)],
+    };
+    if (secondBlock) {
+      const secondLines = header(firstBlock.end,keys[1]);
+      blocksByLang[langs[1]] = {
+        data: language(secondLines,secondBlock.text),
+        evidence: [...secondLines,...rows.slice(keys[1],secondBlock.end)],
+      };
+    }
+    const emptyLang = () => ({authors:[],keywords:[],title:"",abstract:""});
+    const ru = blocksByLang.ru?.data ?? emptyLang();
+    const en = blocksByLang.en?.data ?? emptyLang();
+    if (blocksByLang.ru && blocksByLang.en) {
       alignKeywords(ru.keywords,en.keywords);
       alignKeywords(en.keywords,ru.keywords);
+      if (en.authors.length !== ru.authors.length) throw Error("разное количество авторов в двух языковых блоках");
     }
-    if (enLines.length && en.authors.length !== ru.authors.length) throw Error("разное количество авторов в двух языковых блоках");
     if ([ru,en].every(block => block.authors.length && block.affiliationCandidates.length === block.authors.length)) {
       for (const block of [ru,en]) {
         block.affiliationMethod = "ordered";
         block.authors.forEach((author,i) => { author.organization = block.affiliationCandidates[i]; });
       }
     }
-    const rest = rows.slice(eng?.end ?? rus.end).filter(row =>
+    const rest = rows.slice(secondBlock?.end ?? firstBlock.end).filter(row =>
       !((identifiers.received.test(row) || identifiers.accepted.test(row)) && isMetadata(row)));
     const refs = rest.findIndex(row => bibliography.test(row));
     const body = rest.slice(0, refs < 0 ? rest.length : refs).join(" ");
     if (!body) throw Error("отсутствует основной текст");
-    const authorInfo = rest.findIndex(row => /^(?:сведения об авторах|об авторах|информация об авторах|about the authors|information about the authors)[:.]?$/iu.test(row));
-    const originalReferences = refs < 0 ? [] : rest.slice(refs+1,authorInfo < 0 ? rest.length : authorInfo).filter(row => !funding.test(row) && !/^(?:Источники фактического материала|Список компьютерных программ)[:.]?$/iu.test(row))
+    const authorInfo = rest.findIndex(row => authorInfoHeading.test(row));
+    const originalReferences = refs < 0 ? [] : rest.slice(refs+1,authorInfo < 0 ? rest.length : authorInfo).filter(row =>
+      !funding.test(row) && !/^(?:Источники фактического материала|Список компьютерных программ|Список (?:использованных )?электронных ресурсов|Электронные ресурсы|Electronic resources(?: referenced)?)[:.]?$/iu.test(row))
       .map(row => row.replace(/^(?:\[\d+\]|\d+[.)])\s*/u,""));
     const references = referenceGroups(originalReferences).map(group=>group.text);
     const {received, accepted, ...codes} = metadata;
     return { number,file,ru,en,body,references,...(originalReferences.length!==references.length?{originalReferences}:{}),dates:{received,accepted},...codes,udc:classification?.[1],
       rubricCode:code?.[1], rubricTitle:code?.[2],funding:rest.find(row => funding.test(row)),
-      evidence:{ru:[...ruLines,...rows.slice(keys[0],rus.end)],en:eng ? [...enLines,...rows.slice(keys[1],eng.end)] : [],extra} };
+      evidence:{ru:blocksByLang.ru?.evidence ?? [],en:blocksByLang.en?.evidence ?? [],extra} };
+  }
+
+  function findArticleStarts(rows) {
+    const candidates = [];
+    rows.forEach((row,i) => {
+      const kind = udcKind(row);
+      if (kind) candidates.push({index:i, start:i && rubric.test(rows[i-1]) ? i-1 : i, kind});
+    });
+    const starts = [];
+    let current = null;
+    for (let c=0; c<candidates.length; c++) {
+      const cand = candidates[c];
+      if (!current) {
+        starts.push(cand.start);
+        current = {...cand, hasParallel:false};
+        continue;
+      }
+      if (!current.hasParallel && cand.kind !== current.kind) {
+        const prevSlice = rows.slice(current.index, cand.start);
+        const prevBib = prevSlice.some(row => bibliography.test(row));
+        const prevKey = prevSlice.findIndex(row => keyword.test(row));
+        let inlineParallel = false;
+        if (!prevBib && prevKey >= 0) {
+          try {
+            const kwEnd = keywordBlock(prevSlice, prevKey, prevSlice.length).end;
+            inlineParallel = prevSlice.slice(kwEnd).every(isAuxiliaryRow);
+          } catch {}
+        }
+        if (inlineParallel) {
+          current.hasParallel = true;
+          continue;
+        }
+        const nextBoundary = c + 1 < candidates.length ? candidates[c + 1].start : rows.length;
+        const candSlice = rows.slice(cand.index, nextBoundary);
+        const candKeyPattern = cand.kind === "en" ? /^key/iu : /^ключевые/iu;
+        const candKey = candSlice.findIndex(row => keyword.test(row) && candKeyPattern.test(row));
+        let trailingParallel = false;
+        if (candKey >= 0) {
+          try {
+            const candEnd = keywordBlock(candSlice, candKey, candSlice.length).end;
+            const afterKw = candSlice.slice(candEnd);
+            const afterBib = afterKw.findIndex(row => bibliography.test(row));
+            trailingParallel = afterBib >= 0
+              ? afterKw.slice(0, afterBib).every(isAuxiliaryRow)
+              : afterKw.every(row => isAuxiliaryRow(row) || funding.test(row) || authorInfoHeading.test(row));
+          } catch {}
+        }
+        if (trailingParallel) {
+          current.hasParallel = true;
+          continue;
+        }
+      }
+      starts.push(cand.start);
+      current = {...cand, hasParallel:false};
+    }
+    return starts;
   }
 
   function parse(root, projectId, caption, file = "Источник Articulus") {
@@ -419,12 +512,9 @@ window.MarkupSource = (() => {
     const groups = [];
     for (const block of blocks.length ? blocks : [root]) {
       const rows = lines(block);
-      const starts = [];
-      rows.forEach((row,i) => {
-        if (/^УДК/iu.test(row) && udc.test(row)) starts.push(i && rubric.test(rows[i-1]) ? i-1 : i);
-      });
+      const starts = findArticleStarts(rows);
       if (starts.length && rows.slice(0, starts[0]).some(row => keyword.test(row))) {
-        throw Error("Перед первым УДК найдена ещё одна статья. Проверьте разделители.");
+        throw Error("Перед первым УДК/UDC найдена ещё одна статья. Проверьте разделители.");
       }
       if (!starts.length) starts.push(0);
       for (const [i,start] of starts.entries()) groups.push(rows.slice(start,starts[i+1]));
@@ -444,7 +534,7 @@ window.MarkupSource = (() => {
             throw Error("Проверьте значение в HTM и тексте статьи — " + field);
           article[field] = value;
         }
-        const title = article.ru.title.toLowerCase();
+        const title = (article.ru.title || article.en.title).toLowerCase();
         if (seen.has(title)) throw Error("заголовок повторяется");
         seen.add(title);
         return article;

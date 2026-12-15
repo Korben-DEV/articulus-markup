@@ -138,7 +138,8 @@ window.MarkupReviews = (() => {
   }
 
   function article(root,order,id) {
-    const titles = root.querySelectorAll("p[id='p005RUSDAT']");
+    let titles = root.querySelectorAll("p[id='p005RUSDAT']");
+    if (!titles.length) titles = root.querySelectorAll("p[id='p005ENGDAT']");
     const people = [...root.querySelectorAll("li[id]")].filter(li=>/^n004\d{3}$/u.test(li.id));
     if (titles.length!==1 || !clean(titles[0].textContent) || !people.length) {
       throw Error("Статья № "+order+". Сначала разметьте заголовок и авторов.");
